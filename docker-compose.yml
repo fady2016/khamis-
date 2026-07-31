@@ -1,0 +1,65 @@
+# Full stack: API (Node), MongoDB, Redis.
+# Configuration: use a project `.env` file (not copied into the image). Compose overrides
+# only service discovery URLs so containers talk over the Docker network.
+#
+# Usage:
+#   docker compose pull
+#   docker compose up --build
+#
+# Pulls: mongo:7, redis:7-alpine, and Node base image (on build via Dockerfile).
+
+name: saas-mvp
+
+services:
+  mongo:
+    image: mongo:7
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "${MONGO_HOST_PORT:-27017}:27017"
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 40s
+
+  redis:
+    image: redis:7-alpine
+    pull_policy: always
+    restart: unless-stopped
+    ports:
+      - "${REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      pull: true
+    image: saas-mvp-api:local
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-3060}:${PORT:-3060}"
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: production
+      PORT: ${PORT:-3060}
+      REDIS_ENABLED: "true"
+      REDIS_URL: redis://redis:6379
+      MONGO_BASE_URI: mongodb://mongo:27017
+    depends_on:
+      mongo:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+volumes:
+  mongo_data:
